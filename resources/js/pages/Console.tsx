@@ -7,6 +7,12 @@ interface Method {
     template: unknown;
 }
 
+interface Catalog {
+    source: 'reflection' | 'protos';
+    services: Service[] | null;
+    skipped: string[] | null;
+}
+
 interface Service {
     name: string;
     methods: Method[];
@@ -52,7 +58,8 @@ export default function Console() {
     const [target, setTarget] = useState('localhost:50051');
     const [tls, setTls] = useState(false);
     const [headers, setHeaders] = useState('');
-    const [services, setServices] = useState<Service[]>([]);
+    const [catalog, setCatalog] = useState<Catalog>();
+    const services = catalog?.services ?? [];
     const [method, setMethod] = useState<Method>();
     const [request, setRequest] = useState('{}');
     const [output, setOutput] = useState('');
@@ -75,7 +82,7 @@ export default function Console() {
         e.preventDefault();
         void run(async () => {
             const body = await post('/grpc/reflections', { target, tls, headers: parseHeaders(headers) });
-            setServices(body.services);
+            setCatalog(body);
             setMethod(undefined);
             setOutput('');
         });
@@ -149,9 +156,14 @@ export default function Console() {
 
                 <div className="flex flex-1 overflow-hidden">
                     <nav aria-label="Services" className="w-72 overflow-y-auto border-r border-[#1b1b18]/10 p-3">
-                        {services.length === 0 && (
-                            <p className="text-[#706f6c]">Connect to list services through server reflection.</p>
+                        {!catalog && <p className="text-[#706f6c]">Connect to list the server's services.</p>}
+                        {catalog?.source === 'protos' && (
+                            <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
+                                No server reflection, so these come from your local .proto files. The server may not
+                                serve all of them.
+                            </p>
                         )}
+                        {catalog && services.length === 0 && <p className="text-[#706f6c]">No services found.</p>}
                         {services.map((s) => (
                             <section key={s.name} className="mb-4">
                                 <h2 className="mb-1 truncate font-medium" title={s.name}>
@@ -178,6 +190,18 @@ export default function Console() {
                                 </ul>
                             </section>
                         ))}
+                        {!!catalog?.skipped?.length && (
+                            <details className="text-[#706f6c]">
+                                <summary className="cursor-pointer">
+                                    {catalog.skipped.length} proto files skipped
+                                </summary>
+                                <ul className="mt-1 flex flex-col gap-1 font-mono text-xs break-all">
+                                    {catalog.skipped.map((e) => (
+                                        <li key={e}>{e}</li>
+                                    ))}
+                                </ul>
+                            </details>
+                        )}
                     </nav>
 
                     <main className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">

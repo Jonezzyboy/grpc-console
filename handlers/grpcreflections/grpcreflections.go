@@ -29,10 +29,10 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	services, err := actions.GRPCServices(r, actions.GRPCTarget{Address: form.Target, TLS: form.TLS, Headers: form.Headers})
+	catalog, err := actions.GRPCServices(r, actions.GRPCTarget{Address: form.Target, TLS: form.TLS, Headers: form.Headers})
 	if err != nil {
 		return web.JSON(map[string]string{"error": err.Error()}).WithStatus(http.StatusBadGateway)
 	}
 
-	return web.JSON(map[string]any{"services": services})
+	return web.JSON(catalog)
 }

@@ -22,7 +22,7 @@ var token = map[string]string{"authorization": "Bearer secret"}
 func TestTheConsoleListsServicesThroughReflection(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	target := grpcServer(t)
+	target := grpcServer(t, true)
 
 	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).
 		AssertOK().
@@ -34,7 +34,7 @@ func TestTheConsoleListsServicesThroughReflection(t *testing.T) {
 func TestTheConsoleCallsAUnaryMethod(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	target := grpcServer(t)
+	target := grpcServer(t, true)
 
 	client.ActingAs(&user).PostJSON("/grpc/calls", map[string]any{
 		"target":  target,
@@ -47,7 +47,7 @@ func TestTheConsoleCallsAUnaryMethod(t *testing.T) {
 func TestTheConsoleSendsHeadersToTheServer(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	target := grpcServer(t)
+	target := grpcServer(t, true)
 
 	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target}).
 		AssertStatus(502).
@@ -62,7 +62,7 @@ func TestTheConsoleSendsHeadersToTheServer(t *testing.T) {
 func TestTheConsoleReportsCallFailures(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	target := grpcServer(t)
+	target := grpcServer(t, true)
 
 	client.ActingAs(&user).PostJSON("/grpc/calls", map[string]any{"target": target, "headers": token, "method": "grpc.health.v1.Health/Watch"}).
 		AssertStatus(502)
@@ -77,13 +77,13 @@ func TestTheConsoleReportsCallFailures(t *testing.T) {
 
 func TestGuestsCannotReachServers(t *testing.T) {
 	client := tests.New(t)
-	target := grpcServer(t)
+	target := grpcServer(t, true)
 
 	client.PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).AssertStatus(401)
 	client.PostJSON("/grpc/calls", map[string]any{"target": target, "headers": token, "method": "grpc.health.v1.Health/Check"}).AssertStatus(401)
 }
 
-func grpcServer(t *testing.T) string {
+func grpcServer(t *testing.T, withReflection bool) string {
 	t.Helper()
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -105,7 +105,9 @@ func grpcServer(t *testing.T) string {
 		}),
 	)
 	healthpb.RegisterHealthServer(srv, health.NewServer())
-	reflection.Register(srv)
+	if withReflection {
+		reflection.Register(srv)
+	}
 	go srv.Serve(lis)
 	t.Cleanup(srv.Stop)
 

@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	rpb "google.golang.org/grpc/reflection/grpc_reflection_v1"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -23,6 +25,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"app/services"
 )
 
 const grpcTimeout = 10 * time.Second
@@ -32,6 +36,14 @@ type GRPCTarget struct {
 	Address string
 	TLS     bool
 	Headers map[string]string
+}
+
+// GRPCCatalog is what a target offers. Source is "reflection", or "protos" when it came from local .proto files,
+// which may describe services the target doesn't serve.
+type GRPCCatalog struct {
+	Source   string        `json:"source"`
+	Services []GRPCService `json:"services"`
+	Skipped  []string      `json:"skipped"`
 }
 
 type GRPCService struct {
@@ -45,39 +57,31 @@ type GRPCMethod struct {
 	Template  json.RawMessage `json:"template"`
 }
 
-// GRPCServices lists every service the target exposes through server reflection, with a JSON request template per method.
-func GRPCServices(ctx context.Context, target GRPCTarget) ([]GRPCService, error) {
+// GRPCServices lists the target's services, with a JSON request template per method.
+func GRPCServices(ctx context.Context, target GRPCTarget) (GRPCCatalog, error) {
 	ctx, cancel := context.WithTimeout(metadata.NewOutgoingContext(ctx, metadata.New(target.Headers)), grpcTimeout)
 	defer cancel()
 
 	conn, err := dial(target)
 	if err != nil {
-		return nil, err
+		return GRPCCatalog{}, err
 	}
 	defer conn.Close()
 
-	files, names, err := describe(ctx, conn)
+	c, err := describe(ctx, conn)
 	if err != nil {
-		return nil, err
+		return GRPCCatalog{}, err
 	}
 
-	services := make([]GRPCService, 0, len(names))
-	for _, name := range names {
-		d, err := files.FindDescriptorByName(protoreflect.FullName(name))
-		if err != nil {
-			return nil, err
-		}
-		sd, ok := d.(protoreflect.ServiceDescriptor)
-		if !ok {
-			return nil, fmt.Errorf("%s is not a service", name)
-		}
-
+	catalog := GRPCCatalog{Source: c.source, Skipped: c.skipped}
+	for _, sd := range c.services() {
+		name := string(sd.FullName())
 		service := GRPCService{Name: name}
 		for i := range sd.Methods().Len() {
 			md := sd.Methods().Get(i)
 			template, err := protojson.MarshalOptions{EmitUnpopulated: true}.Marshal(dynamicpb.NewMessage(md.Input()))
 			if err != nil {
-				return nil, err
+				return GRPCCatalog{}, err
 			}
 			service.Methods = append(service.Methods, GRPCMethod{
 				Path:      name + "/" + string(md.Name()),
@@ -85,10 +89,10 @@ func GRPCServices(ctx context.Context, target GRPCTarget) ([]GRPCService, error)
 				Template:  template,
 			})
 		}
-		services = append(services, service)
+		catalog.Services = append(catalog.Services, service)
 	}
 
-	return services, nil
+	return catalog, nil
 }
 
 // InvokeGRPC calls a unary method, given as "pkg.Service/Method", with a JSON request and returns the JSON response.
@@ -107,12 +111,12 @@ func InvokeGRPC(ctx context.Context, target GRPCTarget, path string, request jso
 	}
 	defer conn.Close()
 
-	files, _, err := describe(ctx, conn)
+	c, err := describe(ctx, conn)
 	if err != nil {
 		return nil, err
 	}
 
-	d, err := files.FindDescriptorByName(protoreflect.FullName(service + "." + method))
+	d, err := c.files.FindDescriptorByName(protoreflect.FullName(service + "." + method))
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +129,7 @@ func InvokeGRPC(ctx context.Context, target GRPCTarget, path string, request jso
 		return nil, fmt.Errorf("%s is a streaming method, only unary methods can be called", path)
 	}
 
-	types := dynamicpb.NewTypes(files)
+	types := dynamicpb.NewTypes(c.files)
 	in := dynamicpb.NewMessage(md.Input())
 	if len(request) > 0 {
 		if err := (protojson.UnmarshalOptions{Resolver: types}).Unmarshal(request, in); err != nil {
@@ -150,8 +154,60 @@ func dial(target GRPCTarget) (*grpc.ClientConn, error) {
 	return grpc.NewClient(target.Address, grpc.WithTransportCredentials(creds))
 }
 
-// describe returns the target's service names and a registry holding their files and every file they import.
-func describe(ctx context.Context, conn *grpc.ClientConn) (*protoregistry.Files, []string, error) {
+type catalog struct {
+	source  string
+	names   []string
+	files   *protoregistry.Files
+	skipped []string
+}
+
+// services returns the descriptors of the catalog's named services.
+func (c catalog) services() []protoreflect.ServiceDescriptor {
+	var services []protoreflect.ServiceDescriptor
+	c.files.RangeFiles(func(fd protoreflect.FileDescriptor) bool {
+		for i := range fd.Services().Len() {
+			sd := fd.Services().Get(i)
+			if slices.Contains(c.names, string(sd.FullName())) {
+				services = append(services, sd)
+			}
+		}
+		return true
+	})
+	slices.SortFunc(services, func(a, b protoreflect.ServiceDescriptor) int {
+		return strings.Compare(string(a.FullName()), string(b.FullName()))
+	})
+
+	return services
+}
+
+// describe asks the server for its descriptors, and falls back to GRPC_PROTO_PATHS when it has no reflection.
+func describe(ctx context.Context, conn *grpc.ClientConn) (catalog, error) {
+	protos, names, err := reflect(ctx, conn)
+	if status.Code(err) == codes.Unimplemented {
+		settings := services.From(ctx)
+		if len(settings.ProtoPaths) == 0 {
+			return catalog{}, errors.New("the server has no reflection: set GRPC_PROTO_PATHS to the import roots of its .proto files")
+		}
+
+		protos, names, skipped, err := compileProtos(ctx, settings.ProtoPaths, settings.ProtoIncludes)
+		if err != nil {
+			return catalog{}, err
+		}
+		files, unregistered := register(protos)
+
+		return catalog{source: "protos", names: names, files: files, skipped: append(skipped, unregistered...)}, nil
+	}
+	if err != nil {
+		return catalog{}, err
+	}
+
+	files, skipped := register(protos)
+
+	return catalog{source: "reflection", names: names, files: files, skipped: skipped}, nil
+}
+
+// reflect returns the server's service names and the files describing them and everything they import.
+func reflect(ctx context.Context, conn *grpc.ClientConn) (map[string]*descriptorpb.FileDescriptorProto, []string, error) {
 	// shortcut: reflection v1 only; add a v1alpha fallback if a pre-2023 server rejects it.
 	stream, err := rpb.NewServerReflectionClient(conn).ServerReflectionInfo(ctx)
 	if err != nil {
@@ -191,12 +247,53 @@ func describe(ctx context.Context, conn *grpc.ClientConn) (*protoregistry.Files,
 		}
 	}
 
-	files, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: slices.Collect(maps.Values(protos))})
-	if err != nil {
-		return nil, nil, err
+	return protos, names, nil
+}
+
+// register adds each file after its imports, skipping any that don't link, such as duplicate definitions.
+func register(protos map[string]*descriptorpb.FileDescriptorProto) (*protoregistry.Files, []string) {
+	files := new(protoregistry.Files)
+	failed := map[string]bool{}
+	var skipped []string
+
+	var add func(name string) bool
+	add = func(name string) bool {
+		if _, err := files.FindFileByPath(name); err == nil {
+			return true
+		}
+		if failed[name] {
+			return false
+		}
+		failed[name] = true
+
+		fd, ok := protos[name]
+		if !ok {
+			skipped = append(skipped, name+": not found")
+			return false
+		}
+		for _, dep := range fd.GetDependency() {
+			if !add(dep) {
+				skipped = append(skipped, name+": needs "+dep)
+				return false
+			}
+		}
+		f, err := protodesc.NewFile(fd, files)
+		if err == nil {
+			err = files.RegisterFile(f)
+		}
+		if err != nil {
+			skipped = append(skipped, name+": "+err.Error())
+			return false
+		}
+
+		delete(failed, name)
+		return true
+	}
+	for _, name := range slices.Sorted(maps.Keys(protos)) {
+		add(name)
 	}
 
-	return files, names, nil
+	return files, skipped
 }
 
 func ask(stream rpb.ServerReflection_ServerReflectionInfoClient, req *rpb.ServerReflectionRequest) (*rpb.ServerReflectionResponse, error) {

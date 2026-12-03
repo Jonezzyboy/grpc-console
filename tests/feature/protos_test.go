@@ -1,0 +1,83 @@
+package feature_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.laravel.com/laraveltest"
+
+	"app/database/factories"
+	"app/tests"
+)
+
+const healthProto = `syntax = "proto3";
+package grpc.health.v1;
+import "shared/shared.proto";
+
+message HealthCheckRequest { string service = 1; }
+message HealthCheckResponse {
+  enum ServingStatus { UNKNOWN = 0; SERVING = 1; NOT_SERVING = 2; SERVICE_UNKNOWN = 3; }
+  ServingStatus status = 1;
+}
+service Health { rpc Check(HealthCheckRequest) returns (HealthCheckResponse); }
+`
+
+const sharedProto = `syntax = "proto3";
+package shared;
+message Empty {}
+service Unlisted { rpc Ping(Empty) returns (Empty); }
+`
+
+func TestServersWithoutReflectionAreDescribedByLocalProtos(t *testing.T) {
+	client := protoClient(t)
+	user := client.Create(factories.User)
+	target := grpcServer(t, false)
+
+	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).
+		AssertOK().
+		AssertJSONPath("source", "protos").
+		AssertJSONCount("services", 1).
+		AssertJSONPath("services.0.name", "grpc.health.v1.Health").
+		AssertJSONPathWhere("skipped.0", func(e string) bool { return strings.HasPrefix(e, "broken.proto:") })
+
+	client.ActingAs(&user).PostJSON("/grpc/calls", map[string]any{
+		"target":  target,
+		"headers": token,
+		"method":  "grpc.health.v1.Health/Check",
+		"request": `{}`,
+	}).AssertOK().AssertJSONPath("response.status", "SERVING")
+}
+
+func TestServersWithoutReflectionNeedProtoPaths(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	target := grpcServer(t, false)
+
+	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).
+		AssertStatus(502).
+		AssertJSONPath("error", "the server has no reflection: set GRPC_PROTO_PATHS to the import roots of its .proto files")
+}
+
+func protoClient(t *testing.T) *laraveltest.Client {
+	t.Helper()
+
+	roots, includes := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(roots, "grpc/health/v1/health.proto"), healthProto)
+	write(t, filepath.Join(roots, "broken.proto"), `syntax = "proto3"; import "missing/missing.proto";`)
+	write(t, filepath.Join(includes, "shared/shared.proto"), sharedProto)
+
+	return tests.New(t, laraveltest.Env(map[string]string{"GRPC_PROTO_PATHS": roots, "GRPC_PROTO_INCLUDES": includes}))
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
