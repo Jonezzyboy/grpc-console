@@ -185,7 +185,12 @@ func dial(target GRPCTarget) (*grpc.ClientConn, error) {
 		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	}
 
-	return grpc.NewClient(target.Address, grpc.WithTransportCredentials(creds))
+	address, err := forwarded(target.Address)
+	if err != nil {
+		return nil, err
+	}
+
+	return grpc.NewClient(address, grpc.WithTransportCredentials(creds))
 }
 
 type catalog struct {
