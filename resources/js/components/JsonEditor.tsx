@@ -9,7 +9,7 @@ import {
     syntaxHighlighting,
 } from '@codemirror/language';
 import { linter, lintGutter } from '@codemirror/lint';
-import { EditorState, Prec, Transaction } from '@codemirror/state';
+import { EditorState, type Extension, Prec } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { useEffect, useRef } from 'react';
@@ -48,6 +48,7 @@ const theme = EditorView.theme({
 export default function JsonEditor({ label, value, onChange, onSubmit, readOnly = false, className }: Props) {
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView>(null);
+    const extensions = useRef<Extension[]>([]);
     const latest = useRef({ value, onChange, onSubmit });
 
     useEffect(() => {
@@ -76,27 +77,25 @@ export default function JsonEditor({ label, value, onChange, onSubmit, readOnly 
                   keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
               ];
 
+        extensions.current = [
+            lineNumbers(),
+            foldGutter(),
+            bracketMatching(),
+            json(),
+            syntaxHighlighting(highlight),
+            keymap.of(foldKeymap),
+            theme,
+            EditorView.contentAttributes.of({ 'aria-label': label }),
+            EditorView.updateListener.of((u) => {
+                if (u.docChanged) {
+                    latest.current.onChange?.(u.state.doc.toString());
+                }
+            }),
+            ...editing,
+        ];
         const editor = new EditorView({
             parent: host.current!,
-            state: EditorState.create({
-                doc: latest.current.value,
-                extensions: [
-                    lineNumbers(),
-                    foldGutter(),
-                    bracketMatching(),
-                    json(),
-                    syntaxHighlighting(highlight),
-                    keymap.of(foldKeymap),
-                    theme,
-                    EditorView.contentAttributes.of({ 'aria-label': label }),
-                    EditorView.updateListener.of((u) => {
-                        if (u.docChanged) {
-                            latest.current.onChange?.(u.state.doc.toString());
-                        }
-                    }),
-                    ...editing,
-                ],
-            }),
+            state: EditorState.create({ doc: latest.current.value, extensions: extensions.current }),
         });
         view.current = editor;
 
@@ -106,11 +105,8 @@ export default function JsonEditor({ label, value, onChange, onSubmit, readOnly 
     useEffect(() => {
         const editor = view.current;
         if (editor && editor.state.doc.toString() !== value) {
-            // Replacing the document, such as on picking another method, shouldn't be undoable...
-            editor.dispatch({
-                changes: { from: 0, to: editor.state.doc.length, insert: value },
-                annotations: Transaction.addToHistory.of(false),
-            });
+            // A fresh state drops the undo history: undoing edits mapped through a whole-document swap corrupts it.
+            editor.setState(EditorState.create({ doc: value, extensions: extensions.current }));
         }
     }, [value]);
 
