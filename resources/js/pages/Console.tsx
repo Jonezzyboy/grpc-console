@@ -155,22 +155,38 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                             Server
                         </label>
                         {known.length > 0 && (
-                            <select
-                                id="target"
-                                value={custom ? OTHER : target}
-                                onChange={(e) => {
-                                    setCustom(e.target.value === OTHER);
-                                    setTarget(e.target.value);
-                                }}
-                                className={`${field} min-w-0 max-w-md flex-1 font-mono text-[13px]`}
-                            >
-                                {known.map((h) => (
-                                    <option key={h} value={h}>
-                                        {h}
-                                    </option>
-                                ))}
-                                <option value={OTHER}>Other…</option>
-                            </select>
+                            <div className="relative flex min-w-0 max-w-md flex-1">
+                                <select
+                                    id="target"
+                                    value={custom ? OTHER : target}
+                                    onChange={(e) => {
+                                        setCustom(e.target.value === OTHER);
+                                        setTarget(e.target.value);
+                                    }}
+                                    className={`${field} h-8 min-w-0 flex-1 appearance-none pr-8 font-mono text-[13px]`}
+                                >
+                                    {known.map((h) => (
+                                        <option key={h} value={h}>
+                                            {h}
+                                        </option>
+                                    ))}
+                                    <option value={OTHER}>Other…</option>
+                                </select>
+                                <svg
+                                    aria-hidden
+                                    viewBox="0 0 16 16"
+                                    className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-zinc-400"
+                                >
+                                    <path
+                                        d="m4 6 4 4 4-4"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="1.5"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                </svg>
+                            </div>
                         )}
                         {custom && (
                             <input
@@ -179,12 +195,12 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                                 value={target}
                                 onChange={(e) => setTarget(e.target.value)}
                                 placeholder="host:port"
-                                className={`${field} min-w-0 max-w-md flex-1 font-mono text-[13px]`}
+                                className={`${field} h-8 min-w-0 max-w-md flex-1 font-mono text-[13px]`}
                                 autoFocus={known.length > 0}
                                 required
                             />
                         )}
-                        <label className={`${ghostButton} cursor-pointer`}>
+                        <label className={`${ghostButton} h-8 cursor-pointer`}>
                             <input
                                 type="checkbox"
                                 checked={tls}
@@ -198,7 +214,7 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                             onClick={() => setShowHeaders((s) => !s)}
                             aria-expanded={showHeaders}
                             aria-controls="headers"
-                            className={`${ghostButton} aria-expanded:bg-zinc-100 aria-expanded:text-zinc-900`}
+                            className={`${ghostButton} h-8 aria-expanded:bg-zinc-100 aria-expanded:text-zinc-900`}
                         >
                             Headers
                             {headerCount > 0 && (
@@ -207,10 +223,10 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                                 </span>
                             )}
                         </button>
-                        <button type="submit" disabled={busy === 'connect'} className={`${primaryButton} min-w-24`}>
+                        <button type="submit" disabled={busy === 'connect'} className={`${primaryButton} h-8 min-w-24`}>
                             {busy === 'connect' ? 'Connecting…' : 'Connect'}
                         </button>
-                        <Link href="/logout" method="post" as="button" className={`${ghostButton} ml-auto`}>
+                        <Link href="/logout" method="post" as="button" className={`${ghostButton} h-8 ml-auto`}>
                             Log out
                         </Link>
                     </form>
