@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { type SubmitEvent, useRef, useState } from 'react';
 
+import HostCombobox from '@/components/HostCombobox';
 import JsonEditor from '@/components/JsonEditor';
 import { field, ghostButton, primaryButton } from '@/ui';
 
@@ -73,13 +74,11 @@ function splitName(name: string) {
     return { pkg: name.slice(0, at + 1), short: name.slice(at + 1) };
 }
 
-const OTHER = '';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export default function Console({ hosts }: { hosts: string[] | null }) {
     const known = hosts ?? [];
     const [target, setTarget] = useState(known[0] ?? 'localhost:50051');
-    const [custom, setCustom] = useState(known.length === 0);
     const [tls, setTls] = useState(false);
     const [headers, setHeaders] = useState('');
     const [showHeaders, setShowHeaders] = useState(false);
@@ -154,52 +153,7 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                         <label htmlFor="target" className="sr-only">
                             Server
                         </label>
-                        {known.length > 0 && (
-                            <div className="relative flex min-w-0 max-w-md flex-1">
-                                <select
-                                    id="target"
-                                    value={custom ? OTHER : target}
-                                    onChange={(e) => {
-                                        setCustom(e.target.value === OTHER);
-                                        setTarget(e.target.value);
-                                    }}
-                                    className={`${field} h-8 min-w-0 flex-1 appearance-none pr-8 font-mono text-[13px]`}
-                                >
-                                    {known.map((h) => (
-                                        <option key={h} value={h}>
-                                            {h}
-                                        </option>
-                                    ))}
-                                    <option value={OTHER}>Other…</option>
-                                </select>
-                                <svg
-                                    aria-hidden
-                                    viewBox="0 0 16 16"
-                                    className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-zinc-400"
-                                >
-                                    <path
-                                        d="m4 6 4 4 4-4"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        strokeWidth="1.5"
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                    />
-                                </svg>
-                            </div>
-                        )}
-                        {custom && (
-                            <input
-                                id={known.length > 0 ? 'target-address' : 'target'}
-                                aria-label={known.length > 0 ? 'Server address' : undefined}
-                                value={target}
-                                onChange={(e) => setTarget(e.target.value)}
-                                placeholder="host:port"
-                                className={`${field} h-8 min-w-0 max-w-md flex-1 font-mono text-[13px]`}
-                                autoFocus={known.length > 0}
-                                required
-                            />
-                        )}
+                        <HostCombobox id="target" value={target} hosts={known} onChange={setTarget} />
                         <label className={`${ghostButton} h-8 cursor-pointer`}>
                             <input
                                 type="checkbox"
