@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,11 +14,12 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
-// compileProtos compiles every .proto file under roots, resolving imports from roots then includes, and returns
-// the services those files declare. Files that don't compile are skipped.
+// compileProtos compiles each .proto file in paths, and every one under the folders among them, resolving imports
+// from those folders and the files' own folders then includes. It returns the services those files declare, skipping
+// files that don't compile.
 // shortcut: recompiles on every request so proto edits show without a restart; cache by mtime if it gets slow.
-func compileProtos(ctx context.Context, roots, includes []string) (map[string]*descriptorpb.FileDescriptorProto, []string, []string, error) {
-	names, err := protoFiles(roots)
+func compileProtos(ctx context.Context, paths, includes []string) (map[string]*descriptorpb.FileDescriptorProto, []string, []string, error) {
+	roots, names, err := protoFiles(paths)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -47,11 +49,29 @@ func compileProtos(ctx context.Context, roots, includes []string) (map[string]*d
 	return protos, services, skipped, nil
 }
 
-// protoFiles lists the .proto files under each root, relative to it, as imports name them.
-func protoFiles(roots []string) ([]string, error) {
-	var names []string
-	for _, root := range roots {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+// protoFiles returns the import roots for paths, and their .proto files relative to those roots, as imports name them.
+// A folder is a root; a file's root is its own folder.
+func protoFiles(paths []string) ([]string, []string, error) {
+	var roots, names []string
+	add := func(name string) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+
+	for _, root := range paths {
+		info, err := os.Stat(root)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !info.IsDir() {
+			roots = append(roots, filepath.Dir(root))
+			add(filepath.Base(root))
+			continue
+		}
+
+		roots = append(roots, root)
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -66,19 +86,17 @@ func protoFiles(roots []string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			if name := filepath.ToSlash(rel); !slices.Contains(names, name) {
-				names = append(names, name)
-			}
+			add(filepath.ToSlash(rel))
 
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	slices.Sort(names)
 
-	return names, nil
+	return roots, names, nil
 }
 
 func collect(fd protoreflect.FileDescriptor, protos map[string]*descriptorpb.FileDescriptorProto) {
