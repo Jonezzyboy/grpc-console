@@ -27,7 +27,7 @@ func TestTheConsoleListsServicesThroughReflection(t *testing.T) {
 	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).
 		AssertOK().
 		AssertJSONFragment(map[string]any{"name": "grpc.health.v1.Health"}).
-		AssertJSONFragment(map[string]any{"path": "grpc.health.v1.Health/Check", "streaming": false, "template": map[string]any{"service": ""}}).
+		AssertJSONFragment(map[string]any{"path": "grpc.health.v1.Health/Check", "streaming": false, "template": map[string]any{"service": ""}, "example": map[string]any{"status": "UNKNOWN"}}).
 		AssertJSONFragment(map[string]any{"path": "grpc.health.v1.Health/Watch", "streaming": true})
 }
 

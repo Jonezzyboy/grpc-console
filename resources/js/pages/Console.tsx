@@ -5,6 +5,7 @@ interface Method {
     path: string;
     streaming: boolean;
     template: unknown;
+    example: unknown;
 }
 
 interface Catalog {
@@ -236,11 +237,18 @@ export default function Console() {
                                     spellCheck={false}
                                     className="rounded border border-[#1b1b18]/20 p-3 font-mono"
                                 />
-                                {output && (
+                                {output ? (
                                     <>
                                         <h2 className="font-medium">Response</h2>
                                         <pre className="overflow-x-auto rounded bg-[#1b1b18]/5 p-3 font-mono">
                                             {output}
+                                        </pre>
+                                    </>
+                                ) : (
+                                    <>
+                                        <h2 className="font-medium">Example response</h2>
+                                        <pre className="overflow-x-auto rounded border border-dashed border-[#1b1b18]/20 p-3 font-mono text-[#706f6c]">
+                                            {JSON.stringify(method.example, null, 2)}
                                         </pre>
                                     </>
                                 )}

@@ -55,6 +55,7 @@ type GRPCMethod struct {
 	Path      string          `json:"path"`
 	Streaming bool            `json:"streaming"`
 	Template  json.RawMessage `json:"template"`
+	Example   json.RawMessage `json:"example"`
 }
 
 // GRPCServices lists the target's services, with a JSON request template per method.
@@ -83,10 +84,15 @@ func GRPCServices(ctx context.Context, target GRPCTarget) (GRPCCatalog, error) {
 			if err != nil {
 				return GRPCCatalog{}, err
 			}
+			example, err := protojson.MarshalOptions{EmitUnpopulated: true}.Marshal(exampleOf(md.Output(), nil))
+			if err != nil {
+				return GRPCCatalog{}, err
+			}
 			service.Methods = append(service.Methods, GRPCMethod{
 				Path:      name + "/" + string(md.Name()),
 				Streaming: md.IsStreamingClient() || md.IsStreamingServer(),
 				Template:  template,
+				Example:   example,
 			})
 		}
 		catalog.Services = append(catalog.Services, service)
@@ -143,6 +149,34 @@ func InvokeGRPC(ctx context.Context, target GRPCTarget, path string, request jso
 	}
 
 	return protojson.MarshalOptions{Resolver: types, EmitUnpopulated: true}.Marshal(out)
+}
+
+// exampleOf fills nested messages so the JSON shows the whole shape. Recursive types stop at their first repeat,
+// and well-known types stay unset since an empty Struct can't be encoded.
+func exampleOf(md protoreflect.MessageDescriptor, path []protoreflect.FullName) *dynamicpb.Message {
+	m := dynamicpb.NewMessage(md)
+	path = append(path, md.FullName())
+
+	fields := md.Fields()
+	for i := range fields.Len() {
+		f := fields.Get(i)
+		if f.Message() == nil || f.IsMap() || slices.Contains(path, f.Message().FullName()) ||
+			strings.HasPrefix(string(f.Message().FullName()), "google.protobuf.") {
+			continue
+		}
+		if o := f.ContainingOneof(); o != nil && !o.IsSynthetic() && o.Fields().Get(0) != f {
+			continue
+		}
+
+		child := protoreflect.ValueOfMessage(exampleOf(f.Message(), path))
+		if f.IsList() {
+			m.Mutable(f).List().Append(child)
+		} else {
+			m.Set(f, child)
+		}
+	}
+
+	return m
 }
 
 func dial(target GRPCTarget) (*grpc.ClientConn, error) {
