@@ -188,11 +188,6 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                         className="w-72 shrink-0 overflow-y-auto border-r border-[#1b1b18]/10 p-3"
                     >
                         {!catalog && <p className="text-[#706f6c]">Connect to list the server's services.</p>}
-                        {catalog?.source === 'protos' && (
-                            <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
-                                No server reflection, so these are described by your local .proto files.
-                            </p>
-                        )}
                         {catalog && services.length === 0 && (
                             <p className="text-[#706f6c]">
                                 {catalog.source === 'protos'
