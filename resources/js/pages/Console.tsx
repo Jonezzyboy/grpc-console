@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
-import { type KeyboardEvent, type SubmitEvent, useState } from 'react';
+import { type SubmitEvent, useRef, useState } from 'react';
 
+import JsonEditor from '@/components/JsonEditor';
 import { field, ghostButton, primaryButton } from '@/ui';
 
 interface Method {
@@ -88,6 +89,7 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
     const [request, setRequest] = useState('{}');
     const [result, setResult] = useState<Result>();
     const [busy, setBusy] = useState<'connect' | 'send'>();
+    const sendForm = useRef<HTMLFormElement>(null);
 
     const services = catalog?.services ?? [];
     const headerCount = Object.keys(parseHeaders(headers)).length;
@@ -139,13 +141,6 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
             setResult({ ok: false, ...rpcError((err as Error).message), ms: performance.now() - started });
         } finally {
             setBusy(undefined);
-        }
-    }
-
-    function sendOnShortcut(e: KeyboardEvent<HTMLTextAreaElement>) {
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
         }
     }
 
@@ -311,7 +306,7 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
 
                     <main className="flex min-h-0 min-w-0 flex-1 flex-col">
                         {method ? (
-                            <form onSubmit={send} className="flex min-h-0 flex-1 flex-col">
+                            <form ref={sendForm} onSubmit={send} className="flex min-h-0 flex-1 flex-col">
                                 <div className="flex items-center gap-3 border-b border-zinc-200 px-4 py-2.5">
                                     <h1 className="min-w-0 truncate font-mono text-[13px]">
                                         <span className="text-zinc-400">{method.path.split('/')[0]}/</span>
@@ -328,33 +323,28 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                                 </div>
                                 <div className="grid min-h-0 flex-1 grid-rows-2 lg:grid-cols-2 lg:grid-rows-1">
                                     <section className="flex min-h-0 flex-col border-b border-zinc-200 lg:border-r lg:border-b-0">
-                                        <label
-                                            htmlFor="request"
-                                            className="px-4 pt-3 pb-1 text-xs font-medium text-zinc-500"
-                                        >
-                                            Request
-                                        </label>
-                                        <textarea
-                                            id="request"
+                                        <h2 className="px-4 pt-3 pb-1 text-xs font-medium text-zinc-500">Request</h2>
+                                        <JsonEditor
+                                            label="Request"
                                             value={request}
-                                            onChange={(e) => setRequest(e.target.value)}
-                                            onKeyDown={sendOnShortcut}
-                                            spellCheck={false}
-                                            className="min-h-0 flex-1 resize-none px-4 pb-4 font-mono text-[13px] leading-relaxed outline-none"
+                                            onChange={setRequest}
+                                            onSubmit={() => sendForm.current?.requestSubmit()}
+                                            className="min-h-0 flex-1"
                                         />
                                     </section>
-                                    <section aria-live="polite" className="flex min-h-0 flex-col bg-zinc-50/60">
+                                    <section className="flex min-h-0 flex-col bg-zinc-50/60">
                                         <ResponseHeader result={result} />
                                         {result?.ok === false ? (
                                             <p className="px-4 pb-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap text-red-700">
                                                 {result.message}
                                             </p>
                                         ) : (
-                                            <pre
-                                                className={`min-h-0 flex-1 overflow-auto px-4 pb-4 font-mono text-[13px] leading-relaxed ${result ? '' : 'text-zinc-400'}`}
-                                            >
-                                                {result ? result.body : JSON.stringify(method.example, null, 2)}
-                                            </pre>
+                                            <JsonEditor
+                                                label={result ? 'Response' : 'Example response'}
+                                                value={result ? result.body : JSON.stringify(method.example, null, 2)}
+                                                readOnly
+                                                className={`min-h-0 flex-1 ${result ? '' : 'opacity-50'}`}
+                                            />
                                         )}
                                     </section>
                                 </div>
@@ -375,7 +365,7 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
 
 function ResponseHeader({ result }: { result?: Result }) {
     return (
-        <div className="flex items-center gap-2 px-4 pt-3 pb-1 text-xs">
+        <div aria-live="polite" className="flex items-center gap-2 px-4 pt-3 pb-1 text-xs">
             <h2 className="font-medium text-zinc-500">{result ? 'Response' : 'Example response'}</h2>
             {result && (
                 <span
