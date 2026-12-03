@@ -81,7 +81,7 @@ func GRPCServices(ctx context.Context, target GRPCTarget) (GRPCCatalog, error) {
 		service := GRPCService{Name: name}
 		for i := range sd.Methods().Len() {
 			md := sd.Methods().Get(i)
-			template, err := protojson.MarshalOptions{EmitUnpopulated: true}.Marshal(dynamicpb.NewMessage(md.Input()))
+			template, err := protojson.MarshalOptions{EmitUnpopulated: true}.Marshal(exampleOf(md.Input(), nil))
 			if err != nil {
 				return GRPCCatalog{}, err
 			}

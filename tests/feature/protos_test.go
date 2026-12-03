@@ -41,7 +41,7 @@ message Node {
   google.protobuf.Timestamp at = 6;
   map<string, Leaf> by_name = 7;
 }
-service Tree { rpc Get(Leaf) returns (Node); }
+service Tree { rpc Get(Node) returns (Node); }
 `
 
 const sharedProto = `syntax = "proto3";
@@ -70,7 +70,7 @@ func TestServersWithoutReflectionAreDescribedByLocalProtos(t *testing.T) {
 	}).AssertOK().AssertJSONPath("response.status", "SERVING")
 }
 
-func TestExampleResponsesShowTheWholeShape(t *testing.T) {
+func TestRequestTemplatesAndExampleResponsesShowTheWholeShape(t *testing.T) {
 	client := protoClient(t)
 	user := client.Create(factories.User)
 	target := grpcServer(t, false, &grpc.ServiceDesc{
@@ -81,17 +81,20 @@ func TestExampleResponsesShowTheWholeShape(t *testing.T) {
 		}}},
 	})
 
+	node := map[string]any{
+		"name":   "",
+		"child":  nil,
+		"leaves": []any{map[string]any{"n": 0}},
+		"first":  map[string]any{"n": 0},
+		"at":     nil,
+		"byName": map[string]any{},
+	}
+
 	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).
 		AssertOK().
 		AssertJSONPath("services.0.methods.0.path", "example.Tree/Get").
-		AssertJSONPath("services.0.methods.0.example", map[string]any{
-			"name":   "",
-			"child":  nil,
-			"leaves": []any{map[string]any{"n": 0}},
-			"first":  map[string]any{"n": 0},
-			"at":     nil,
-			"byName": map[string]any{},
-		})
+		AssertJSONPath("services.0.methods.0.template", node).
+		AssertJSONPath("services.0.methods.0.example", node)
 }
 
 func TestServersWithoutReflectionNeedProtoPaths(t *testing.T) {
