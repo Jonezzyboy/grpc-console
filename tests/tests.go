@@ -17,6 +17,8 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 			"BROADCAST_CONNECTION": "discard",
 			"CACHE_STORE":          "memory",
 			"FEATURE_STORE":        "memory",
+			"GRPC_PROTO_INCLUDES":  "",
+			"GRPC_PROTO_PATHS":     "",
 			"INERTIA_SSR":          "false",
 			"MAIL_MAILER":          "log",
 			"OTEL_SDK_DISABLED":    "true",
