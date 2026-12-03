@@ -1,0 +1,188 @@
+import { Head } from '@inertiajs/react';
+import { type SubmitEvent, useState } from 'react';
+
+interface Method {
+    path: string;
+    streaming: boolean;
+    template: unknown;
+}
+
+interface Service {
+    name: string;
+    methods: Method[];
+}
+
+async function api(url: string, init?: RequestInit) {
+    const res = await fetch(url, {
+        ...init,
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    });
+    const body = await res.json();
+    if (!res.ok) {
+        throw new Error(body.error ?? body.message ?? res.statusText);
+    }
+
+    return body;
+}
+
+export default function Console() {
+    const [target, setTarget] = useState('localhost:50051');
+    const [tls, setTls] = useState(false);
+    const [services, setServices] = useState<Service[]>([]);
+    const [method, setMethod] = useState<Method>();
+    const [request, setRequest] = useState('{}');
+    const [output, setOutput] = useState('');
+    const [error, setError] = useState('');
+    const [busy, setBusy] = useState(false);
+
+    async function run(work: () => Promise<void>) {
+        setBusy(true);
+        setError('');
+        try {
+            await work();
+        } catch (e) {
+            setError((e as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    function connect(e: SubmitEvent) {
+        e.preventDefault();
+        void run(async () => {
+            const params = new URLSearchParams({ target, tls: String(tls) });
+            const body = await api(`/api/grpc/services?${params}`);
+            setServices(body.services);
+            setMethod(undefined);
+            setOutput('');
+        });
+    }
+
+    function choose(m: Method) {
+        setMethod(m);
+        setRequest(JSON.stringify(m.template, null, 2));
+        setOutput('');
+        setError('');
+    }
+
+    function send(e: SubmitEvent) {
+        e.preventDefault();
+        if (!method) return;
+        void run(async () => {
+            const body = await api('/api/grpc/calls', {
+                method: 'POST',
+                body: JSON.stringify({ target, tls, method: method.path, request }),
+            });
+            setOutput(JSON.stringify(body.response, null, 2));
+        });
+    }
+
+    return (
+        <>
+            <Head title="gRPC console" />
+            <div className="flex min-h-screen flex-col bg-white text-sm text-[#1b1b18]">
+                <form onSubmit={connect} className="flex items-center gap-3 border-b border-[#1b1b18]/10 p-4">
+                    <label htmlFor="target" className="font-medium">
+                        Server
+                    </label>
+                    <input
+                        id="target"
+                        value={target}
+                        onChange={(e) => setTarget(e.target.value)}
+                        placeholder="host:port"
+                        className="flex-1 rounded border border-[#1b1b18]/20 px-3 py-1.5 font-mono"
+                        required
+                    />
+                    <label className="flex items-center gap-1.5">
+                        <input type="checkbox" checked={tls} onChange={(e) => setTls(e.target.checked)} />
+                        TLS
+                    </label>
+                    <button
+                        type="submit"
+                        disabled={busy}
+                        className="rounded bg-[#1b1b18] px-4 py-1.5 text-white disabled:opacity-50"
+                    >
+                        Connect
+                    </button>
+                </form>
+
+                <div className="flex flex-1 overflow-hidden">
+                    <nav aria-label="Services" className="w-72 overflow-y-auto border-r border-[#1b1b18]/10 p-3">
+                        {services.length === 0 && (
+                            <p className="text-[#706f6c]">Connect to list services through server reflection.</p>
+                        )}
+                        {services.map((s) => (
+                            <section key={s.name} className="mb-4">
+                                <h2 className="mb-1 truncate font-medium" title={s.name}>
+                                    {s.name}
+                                </h2>
+                                <ul>
+                                    {s.methods.map((m) => (
+                                        <li key={m.path}>
+                                            <button
+                                                type="button"
+                                                onClick={() => choose(m)}
+                                                disabled={m.streaming}
+                                                title={
+                                                    m.streaming ? 'Streaming methods are not supported yet' : undefined
+                                                }
+                                                aria-current={method?.path === m.path}
+                                                className="w-full truncate rounded px-2 py-1 text-left font-mono aria-[current=true]:bg-[#1b1b18]/10 hover:bg-[#1b1b18]/5 disabled:text-[#706f6c]/60"
+                                            >
+                                                {m.path.split('/')[1]}
+                                                {m.streaming && ' (stream)'}
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
+                        ))}
+                    </nav>
+
+                    <main className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+                        {error && (
+                            <p role="alert" className="rounded bg-red-50 px-3 py-2 text-red-700">
+                                {error}
+                            </p>
+                        )}
+                        {method ? (
+                            <form onSubmit={send} className="flex flex-col gap-3">
+                                <div className="flex items-center justify-between">
+                                    <h1 className="font-mono font-medium">{method.path}</h1>
+                                    <button
+                                        type="submit"
+                                        disabled={busy}
+                                        className="rounded bg-[#1b1b18] px-4 py-1.5 text-white disabled:opacity-50"
+                                    >
+                                        Send
+                                    </button>
+                                </div>
+                                <label htmlFor="request" className="font-medium">
+                                    Request
+                                </label>
+                                <textarea
+                                    id="request"
+                                    value={request}
+                                    onChange={(e) => setRequest(e.target.value)}
+                                    rows={14}
+                                    spellCheck={false}
+                                    className="rounded border border-[#1b1b18]/20 p-3 font-mono"
+                                />
+                                {output && (
+                                    <>
+                                        <h2 className="font-medium">Response</h2>
+                                        <pre className="overflow-x-auto rounded bg-[#1b1b18]/5 p-3 font-mono">
+                                            {output}
+                                        </pre>
+                                    </>
+                                )}
+                            </form>
+                        ) : (
+                            <p className="text-[#706f6c]">Pick a method to build a request.</p>
+                        )}
+                    </main>
+                </div>
+            </div>
+        </>
+    );
+}
