@@ -113,7 +113,7 @@ export default function Console() {
     return (
         <>
             <Head title="gRPC console" />
-            <div className="flex min-h-screen flex-col bg-white text-sm text-[#1b1b18]">
+            <div className="flex h-screen flex-col bg-white text-sm text-[#1b1b18]">
                 <form onSubmit={connect} className="flex flex-wrap items-center gap-3 border-b border-[#1b1b18]/10 p-4">
                     <label htmlFor="target" className="font-medium">
                         Server
@@ -154,8 +154,11 @@ export default function Console() {
                     />
                 </form>
 
-                <div className="flex flex-1 overflow-hidden">
-                    <nav aria-label="Services" className="w-72 overflow-y-auto border-r border-[#1b1b18]/10 p-3">
+                <div className="flex min-h-0 flex-1 overflow-hidden">
+                    <nav
+                        aria-label="Services"
+                        className="w-72 shrink-0 overflow-y-auto border-r border-[#1b1b18]/10 p-3"
+                    >
                         {!catalog && <p className="text-[#706f6c]">Connect to list the server's services.</p>}
                         {catalog?.source === 'protos' && (
                             <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
