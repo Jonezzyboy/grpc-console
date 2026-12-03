@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	rpb "google.golang.org/grpc/reflection/grpc_reflection_v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -25,6 +26,13 @@ import (
 )
 
 const grpcTimeout = 10 * time.Second
+
+// GRPCTarget is a server to reach and the metadata sent with every request to it, reflection included.
+type GRPCTarget struct {
+	Address string
+	TLS     bool
+	Headers map[string]string
+}
 
 type GRPCService struct {
 	Name    string       `json:"name"`
@@ -38,11 +46,11 @@ type GRPCMethod struct {
 }
 
 // GRPCServices lists every service the target exposes through server reflection, with a JSON request template per method.
-func GRPCServices(ctx context.Context, target string, useTLS bool) ([]GRPCService, error) {
-	ctx, cancel := context.WithTimeout(ctx, grpcTimeout)
+func GRPCServices(ctx context.Context, target GRPCTarget) ([]GRPCService, error) {
+	ctx, cancel := context.WithTimeout(metadata.NewOutgoingContext(ctx, metadata.New(target.Headers)), grpcTimeout)
 	defer cancel()
 
-	conn, err := dial(target, useTLS)
+	conn, err := dial(target)
 	if err != nil {
 		return nil, err
 	}
@@ -84,8 +92,8 @@ func GRPCServices(ctx context.Context, target string, useTLS bool) ([]GRPCServic
 }
 
 // InvokeGRPC calls a unary method, given as "pkg.Service/Method", with a JSON request and returns the JSON response.
-func InvokeGRPC(ctx context.Context, target string, useTLS bool, path string, request json.RawMessage) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(ctx, grpcTimeout)
+func InvokeGRPC(ctx context.Context, target GRPCTarget, path string, request json.RawMessage) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(metadata.NewOutgoingContext(ctx, metadata.New(target.Headers)), grpcTimeout)
 	defer cancel()
 
 	service, method, ok := strings.Cut(path, "/")
@@ -93,7 +101,7 @@ func InvokeGRPC(ctx context.Context, target string, useTLS bool, path string, re
 		return nil, fmt.Errorf("method %q must look like pkg.Service/Method", path)
 	}
 
-	conn, err := dial(target, useTLS)
+	conn, err := dial(target)
 	if err != nil {
 		return nil, err
 	}
@@ -133,13 +141,13 @@ func InvokeGRPC(ctx context.Context, target string, useTLS bool, path string, re
 	return protojson.MarshalOptions{Resolver: types, EmitUnpopulated: true}.Marshal(out)
 }
 
-func dial(target string, useTLS bool) (*grpc.ClientConn, error) {
+func dial(target GRPCTarget) (*grpc.ClientConn, error) {
 	creds := insecure.NewCredentials()
-	if useTLS {
+	if target.TLS {
 		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	}
 
-	return grpc.NewClient(target, grpc.WithTransportCredentials(creds))
+	return grpc.NewClient(target.Address, grpc.WithTransportCredentials(creds))
 }
 
 // describe returns the target's service names and a registry holding their files and every file they import.

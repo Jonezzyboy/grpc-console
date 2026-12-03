@@ -12,10 +12,11 @@ import (
 )
 
 type NewCall struct {
-	Target  string `json:"target"`
-	TLS     bool   `json:"tls"`
-	Method  string `json:"method"`
-	Request string `json:"request"`
+	Target  string            `json:"target"`
+	TLS     bool              `json:"tls"`
+	Headers map[string]string `json:"headers"`
+	Method  string            `json:"method"`
+	Request string            `json:"request"`
 }
 
 func (f *NewCall) Rules() validation.Rules {
@@ -31,7 +32,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	response, err := actions.InvokeGRPC(r, call.Target, call.TLS, call.Method, json.RawMessage(call.Request))
+	response, err := actions.InvokeGRPC(r, actions.GRPCTarget{Address: call.Target, TLS: call.TLS, Headers: call.Headers}, call.Method, json.RawMessage(call.Request))
 	if err != nil {
 		return web.JSON(map[string]string{"error": err.Error()}).WithStatus(http.StatusBadGateway)
 	}

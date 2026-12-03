@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { type SubmitEvent, useState } from 'react';
 
 interface Method {
@@ -12,11 +12,34 @@ interface Service {
     methods: Method[];
 }
 
-async function api(url: string, init?: RequestInit) {
+// fetch doesn't send the CSRF cookie back as a header the way Inertia's client does...
+function xsrfToken() {
+    const cookie = document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='));
+
+    return cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '';
+}
+
+function parseHeaders(text: string) {
+    const headers: Record<string, string> = {};
+    for (const line of text.split('\n')) {
+        const at = line.indexOf(':');
+        if (at > 0) {
+            headers[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
+        }
+    }
+
+    return headers;
+}
+
+async function post(url: string, data: unknown) {
     const res = await fetch(url, {
-        ...init,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
     });
+    if (res.status === 401 || res.status === 419) {
+        window.location.assign('/login');
+    }
     const body = await res.json();
     if (!res.ok) {
         throw new Error(body.error ?? body.message ?? res.statusText);
@@ -28,6 +51,7 @@ async function api(url: string, init?: RequestInit) {
 export default function Console() {
     const [target, setTarget] = useState('localhost:50051');
     const [tls, setTls] = useState(false);
+    const [headers, setHeaders] = useState('');
     const [services, setServices] = useState<Service[]>([]);
     const [method, setMethod] = useState<Method>();
     const [request, setRequest] = useState('{}');
@@ -50,8 +74,7 @@ export default function Console() {
     function connect(e: SubmitEvent) {
         e.preventDefault();
         void run(async () => {
-            const params = new URLSearchParams({ target, tls: String(tls) });
-            const body = await api(`/api/grpc/services?${params}`);
+            const body = await post('/grpc/reflections', { target, tls, headers: parseHeaders(headers) });
             setServices(body.services);
             setMethod(undefined);
             setOutput('');
@@ -69,9 +92,12 @@ export default function Console() {
         e.preventDefault();
         if (!method) return;
         void run(async () => {
-            const body = await api('/api/grpc/calls', {
-                method: 'POST',
-                body: JSON.stringify({ target, tls, method: method.path, request }),
+            const body = await post('/grpc/calls', {
+                target,
+                tls,
+                headers: parseHeaders(headers),
+                method: method.path,
+                request,
             });
             setOutput(JSON.stringify(body.response, null, 2));
         });
@@ -81,7 +107,7 @@ export default function Console() {
         <>
             <Head title="gRPC console" />
             <div className="flex min-h-screen flex-col bg-white text-sm text-[#1b1b18]">
-                <form onSubmit={connect} className="flex items-center gap-3 border-b border-[#1b1b18]/10 p-4">
+                <form onSubmit={connect} className="flex flex-wrap items-center gap-3 border-b border-[#1b1b18]/10 p-4">
                     <label htmlFor="target" className="font-medium">
                         Server
                     </label>
@@ -104,6 +130,21 @@ export default function Console() {
                     >
                         Connect
                     </button>
+                    <Link href="/logout" method="post" as="button" className="text-[#706f6c] hover:text-[#1b1b18]">
+                        Log out
+                    </Link>
+                    <label htmlFor="headers" className="sr-only">
+                        Headers
+                    </label>
+                    <textarea
+                        id="headers"
+                        value={headers}
+                        onChange={(e) => setHeaders(e.target.value)}
+                        placeholder={'Headers, one per line\nauthorization: Bearer …'}
+                        rows={2}
+                        spellCheck={false}
+                        className="w-full rounded border border-[#1b1b18]/20 px-3 py-1.5 font-mono"
+                    />
                 </form>
 
                 <div className="flex flex-1 overflow-hidden">

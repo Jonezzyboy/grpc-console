@@ -1,4 +1,4 @@
-package grpcservices
+package grpcreflections
 
 import (
 	"net/http"
@@ -10,24 +10,26 @@ import (
 	"app/actions"
 )
 
-type Target struct {
-	Target string `json:"target"`
-	TLS    bool   `json:"tls"`
+type NewReflection struct {
+	Target  string            `json:"target"`
+	TLS     bool              `json:"tls"`
+	Headers map[string]string `json:"headers"`
 }
 
-func (f *Target) Rules() validation.Rules {
+func (f *NewReflection) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Target, rule.Required, rule.Max(255)),
 	)
 }
 
-func Index(r *web.Request) *web.Response {
-	q, err := r.Query[Target]()
+// Store lists the target's services; it's a POST so header values such as tokens stay out of URLs and logs.
+func Store(r *web.Request) *web.Response {
+	form, err := r.Validate[NewReflection]()
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	services, err := actions.GRPCServices(r, q.Target, q.TLS)
+	services, err := actions.GRPCServices(r, actions.GRPCTarget{Address: form.Target, TLS: form.TLS, Headers: form.Headers})
 	if err != nil {
 		return web.JSON(map[string]string{"error": err.Error()}).WithStatus(http.StatusBadGateway)
 	}
