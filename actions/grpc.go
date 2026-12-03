@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc"
@@ -25,6 +26,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
+	"google.golang.org/protobuf/types/known/emptypb"
 
 	"app/services"
 )
@@ -38,8 +40,7 @@ type GRPCTarget struct {
 	Headers map[string]string
 }
 
-// GRPCCatalog is what a target offers. Source is "reflection", or "protos" when it came from local .proto files,
-// which may describe services the target doesn't serve.
+// GRPCCatalog is what a target offers. Source is "reflection", or "protos" when it came from local .proto files.
 type GRPCCatalog struct {
 	Source   string        `json:"source"`
 	Services []GRPCService `json:"services"`
@@ -234,7 +235,7 @@ func describe(ctx context.Context, conn *grpc.ClientConn) (catalog, error) {
 		}
 		files, unregistered := register(protos)
 
-		return catalog{source: "protos", names: names, files: files, skipped: append(skipped, unregistered...)}, nil
+		return catalog{source: "protos", names: served(ctx, conn, names), files: files, skipped: append(skipped, unregistered...)}, nil
 	}
 	if err != nil {
 		return catalog{}, err
@@ -243,6 +244,29 @@ func describe(ctx context.Context, conn *grpc.ClientConn) (catalog, error) {
 	files, skipped := register(protos)
 
 	return catalog{source: "reflection", names: names, files: files, skipped: skipped}, nil
+}
+
+// served keeps the services the server has. A method no service declares gets "unknown service" from a server
+// without the service and "unknown method" from one with it, so the probe runs nothing...
+func served(ctx context.Context, conn *grpc.ClientConn, names []string) []string {
+	has := make([]bool, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() {
+			err := conn.Invoke(ctx, "/"+name+"/grpc-console-probe", &emptypb.Empty{}, &emptypb.Empty{})
+			has[i] = !strings.HasPrefix(status.Convert(err).Message(), "unknown service ")
+		})
+	}
+	wg.Wait()
+
+	var kept []string
+	for i, name := range names {
+		if has[i] {
+			kept = append(kept, name)
+		}
+	}
+
+	return kept
 }
 
 // reflect returns the server's service names and the files describing them and everything they import.

@@ -190,11 +190,16 @@ export default function Console({ hosts }: { hosts: string[] | null }) {
                         {!catalog && <p className="text-[#706f6c]">Connect to list the server's services.</p>}
                         {catalog?.source === 'protos' && (
                             <p className="mb-3 rounded bg-amber-50 px-2 py-1.5 text-amber-800">
-                                No server reflection, so these come from your local .proto files. The server may not
-                                serve all of them.
+                                No server reflection, so these are described by your local .proto files.
                             </p>
                         )}
-                        {catalog && services.length === 0 && <p className="text-[#706f6c]">No services found.</p>}
+                        {catalog && services.length === 0 && (
+                            <p className="text-[#706f6c]">
+                                {catalog.source === 'protos'
+                                    ? "None of your local .proto files describe this server's services."
+                                    : 'No services found.'}
+                            </p>
+                        )}
                         {services.map((s) => (
                             <section key={s.name} className="mb-4">
                                 <h2 className="mb-1 truncate font-medium" title={s.name}>

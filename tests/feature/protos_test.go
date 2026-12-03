@@ -1,12 +1,16 @@
 package feature_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"go.laravel.com/laraveltest"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"app/database/factories"
 	"app/tests"
@@ -54,8 +58,8 @@ func TestServersWithoutReflectionAreDescribedByLocalProtos(t *testing.T) {
 	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).
 		AssertOK().
 		AssertJSONPath("source", "protos").
-		AssertJSONCount("services", 2).
-		AssertJSONPath("services.1.name", "grpc.health.v1.Health").
+		AssertJSONCount("services", 1).
+		AssertJSONPath("services.0.name", "grpc.health.v1.Health").
 		AssertJSONPathWhere("skipped.0", func(e string) bool { return strings.HasPrefix(e, "broken.proto:") })
 
 	client.ActingAs(&user).PostJSON("/grpc/calls", map[string]any{
@@ -69,7 +73,13 @@ func TestServersWithoutReflectionAreDescribedByLocalProtos(t *testing.T) {
 func TestExampleResponsesShowTheWholeShape(t *testing.T) {
 	client := protoClient(t)
 	user := client.Create(factories.User)
-	target := grpcServer(t, false)
+	target := grpcServer(t, false, &grpc.ServiceDesc{
+		ServiceName: "example.Tree",
+		HandlerType: (*any)(nil),
+		Methods: []grpc.MethodDesc{{MethodName: "Get", Handler: func(any, context.Context, func(any) error, grpc.UnaryServerInterceptor) (any, error) {
+			return nil, status.Error(codes.Unimplemented, "not in tests")
+		}}},
+	})
 
 	client.ActingAs(&user).PostJSON("/grpc/reflections", map[string]any{"target": target, "headers": token}).
 		AssertOK().

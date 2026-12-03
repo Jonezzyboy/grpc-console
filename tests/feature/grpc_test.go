@@ -83,7 +83,7 @@ func TestGuestsCannotReachServers(t *testing.T) {
 	client.PostJSON("/grpc/calls", map[string]any{"target": target, "headers": token, "method": "grpc.health.v1.Health/Check"}).AssertStatus(401)
 }
 
-func grpcServer(t *testing.T, withReflection bool) string {
+func grpcServer(t *testing.T, withReflection bool, services ...*grpc.ServiceDesc) string {
 	t.Helper()
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -105,6 +105,9 @@ func grpcServer(t *testing.T, withReflection bool) string {
 		}),
 	)
 	healthpb.RegisterHealthServer(srv, health.NewServer())
+	for _, desc := range services {
+		srv.RegisterService(desc, struct{}{})
+	}
 	if withReflection {
 		reflection.Register(srv)
 	}
