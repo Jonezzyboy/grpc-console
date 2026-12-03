@@ -17,6 +17,13 @@ func TestTheConsolePageRenders(t *testing.T) {
 	client.ActingAs(&user).Get("/").AssertOK().AssertInertia("Console")
 }
 
+func TestTheConsoleOffersTheConfiguredHosts(t *testing.T) {
+	client := tests.New(t, laraveltest.Env(map[string]string{"GRPC_HOSTS": "a.test:80, b.test:443,"}))
+	user := client.Create(factories.User)
+
+	client.ActingAs(&user).Get("/").AssertOK().AssertProp("hosts", []string{"a.test:80", "b.test:443"})
+}
+
 func TestGuestsAreSentToLogIn(t *testing.T) {
 	client := tests.New(t)
 

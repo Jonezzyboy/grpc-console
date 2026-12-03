@@ -55,8 +55,12 @@ async function post(url: string, data: unknown) {
     return body;
 }
 
-export default function Console() {
-    const [target, setTarget] = useState('localhost:50051');
+const OTHER = '';
+
+export default function Console({ hosts }: { hosts: string[] | null }) {
+    const known = hosts ?? [];
+    const [target, setTarget] = useState(known[0] ?? 'localhost:50051');
+    const [custom, setCustom] = useState(known.length === 0);
     const [tls, setTls] = useState(false);
     const [headers, setHeaders] = useState('');
     const [catalog, setCatalog] = useState<Catalog>();
@@ -119,14 +123,37 @@ export default function Console() {
                     <label htmlFor="target" className="font-medium">
                         Server
                     </label>
-                    <input
-                        id="target"
-                        value={target}
-                        onChange={(e) => setTarget(e.target.value)}
-                        placeholder="host:port"
-                        className="flex-1 rounded border border-[#1b1b18]/20 px-3 py-1.5 font-mono"
-                        required
-                    />
+                    {known.length > 0 && (
+                        <select
+                            id="target"
+                            value={custom ? OTHER : target}
+                            onChange={(e) => {
+                                setCustom(e.target.value === OTHER);
+                                setTarget(e.target.value);
+                            }}
+                            className="rounded border border-[#1b1b18]/20 px-3 py-1.5 font-mono"
+                        >
+                            {known.map((h) => (
+                                <option key={h} value={h}>
+                                    {h}
+                                </option>
+                            ))}
+                            <option value={OTHER}>Other…</option>
+                        </select>
+                    )}
+                    {custom && (
+                        <input
+                            id={known.length > 0 ? 'target-address' : 'target'}
+                            aria-label={known.length > 0 ? 'Server address' : undefined}
+                            value={target}
+                            onChange={(e) => setTarget(e.target.value)}
+                            placeholder="host:port"
+                            className="flex-1 rounded border border-[#1b1b18]/20 px-3 py-1.5 font-mono"
+                            autoFocus={known.length > 0}
+                            required
+                        />
+                    )}
+                    {!custom && <span className="flex-1" />}
                     <label className="flex items-center gap-1.5">
                         <input type="checkbox" checked={tls} onChange={(e) => setTls(e.target.checked)} />
                         TLS
